@@ -239,11 +239,12 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
         _put(ws, f"{cl}10", f"Year {i + 1}", font=F_BOLD).alignment = Alignment(horizontal="right")
     ws[f"A{R_GROWTH}"] = "Revenue growth"
     ws[f"A{R_MARGIN}"] = "EBITDA margin"
+    ws[f"A{R_CAPEX}"] = "Capex (% of revenue, fades to D&A)"
     for i, cl in enumerate(YEARS):
         _inp(ws, f"{cl}{R_GROWTH}", round(a.revenue_growth[i], 4), FMT_PCT)
         _inp(ws, f"{cl}{R_MARGIN}", round(a.ebitda_margin[i], 4), FMT_PCT)
+        _inp(ws, f"{cl}{R_CAPEX}", round(a.capex_pct_revenue[i], 4), FMT_PCT)
     for row, label, val in [(R_DA, "D&A (% of revenue)", a.da_pct_revenue),
-                            (R_CAPEX, "Capex (% of revenue)", a.capex_pct_revenue),
                             (R_NWC, "Net working capital (% of revenue)", a.nwc_pct_revenue),
                             (R_TAX, "Tax rate", a.tax_rate)]:
         ws[f"A{row}"] = label
@@ -311,7 +312,7 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
         _put(ws, f"{c}{R_TAXES}", f"=-MAX({c}{R_EBIT},0)*$B${R_TAX}", FMT_MM)
         _put(ws, f"{c}{R_NOPAT}", f"={c}{R_EBIT}+{c}{R_TAXES}", FMT_MM)
         _put(ws, f"{c}{R_ADD_DA}", f"=-{c}{R_DA_P}", FMT_MM)
-        _put(ws, f"{c}{R_CAPEX_P}", f"=-{c}{R_REV}*$B${R_CAPEX}", FMT_MM)
+        _put(ws, f"{c}{R_CAPEX_P}", f"=-{c}{R_REV}*{c}${R_CAPEX}", FMT_MM)
         # More revenue needs more working capital (inventory, receivables) -> cash outflow
         _put(ws, f"{c}{R_NWC_P}", f"=-$B${R_NWC}*({c}{R_REV}-{p}{R_REV})", FMT_MM)
         _put(ws, f"{c}{R_UFCF}", f"={c}{R_NOPAT}+{c}{R_ADD_DA}+{c}{R_CAPEX_P}+{c}{R_NWC_P}",
@@ -496,8 +497,9 @@ def _write_football_field(wb: Workbook, target: CompanyData, comps_refs: dict, s
     _put(ws, f"C{r}", f"=DCF!$B${R_PRICE}*1.005", FMT_PRICE, F_LINK)
     last = r
     # Helper columns for the chart: an invisible bar up to "Low", then a visible bar of length High - Low
+    # A method with a negative or "NM" result is left off the chart (it would distort the bars)
     for rr in range(5, last + 1):
-        ok = f"AND(ISNUMBER(B{rr}),ISNUMBER(C{rr}))"
+        ok = f"AND(ISNUMBER(B{rr}),ISNUMBER(C{rr}),N(B{rr})>0,N(C{rr})>0)"
         _put(ws, f"D{rr}", f"=IF({ok},MIN(B{rr},C{rr}),0)", FMT_PRICE, F_NOTE)
         _put(ws, f"E{rr}", f"=IF({ok},ABS(C{rr}-B{rr}),0)", FMT_PRICE, F_NOTE)
 

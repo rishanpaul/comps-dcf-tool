@@ -45,8 +45,11 @@ def sanity_checks(r: ValuationResult) -> list[str]:
     if a.market_cap and a.total_debt / (a.market_cap + a.total_debt) > 0.5:
         w.append("Debt is over half of total capital: equity value is very sensitive to EV "
                  "(small EV changes swing the share price a lot).")
+    if r.projection[-1]["ufcf"] <= 0:
+        w.append("Year-5 free cash flow is negative, so the perpetuity-growth value is not meaningful. "
+                 "Check the capex and margin assumptions, or rely on the exit-multiple method.")
     tv_share = _tv_share_of_ev(r)
-    if tv_share > 0.8:
+    if tv_share is not None and tv_share > 0.8:
         w.append(f"Terminal value is {tv_share:.0%} of DCF enterprise value: the answer depends mostly on "
                  "long-run assumptions.")
     if r.wacc - a.terminal_growth < 0.03:
@@ -70,12 +73,13 @@ def sanity_checks(r: ValuationResult) -> list[str]:
     return w
 
 
-def _tv_share_of_ev(r: ValuationResult) -> float:
+def _tv_share_of_ev(r: ValuationResult) -> float | None:
+    """Share of perpetuity-method EV that comes from the terminal value (None if not meaningful)."""
     rows, wacc, g = r.projection, r.wacc, r.assumptions.terminal_growth
     pv_fcf = sum(row["ufcf"] / (1 + wacc) ** (i + 1) for i, row in enumerate(rows))
     pv_tv = rows[-1]["ufcf"] * (1 + g) / (wacc - g) / (1 + wacc) ** len(rows)
     total = pv_fcf + pv_tv
-    return pv_tv / total if total > 0 else 1.0
+    return pv_tv / total if total > 0 and pv_tv > 0 else None
 
 
 def run_valuation(ticker: str, peer_tickers: list[str], refresh: bool = False,

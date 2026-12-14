@@ -35,7 +35,7 @@ class DCFAssumptions:
     revenue_growth: list[float]
     ebitda_margin: list[float]
     da_pct_revenue: float          # D&A as % of revenue
-    capex_pct_revenue: float       # Capital expenditures as % of revenue
+    capex_pct_revenue: list[float] # Capital expenditures as % of revenue, one per year
     nwc_pct_revenue: float         # Net working capital as % of revenue
     tax_rate: float
     # Cost of capital (WACC) inputs
@@ -109,7 +109,11 @@ def default_assumptions(c: CompanyData, exit_multiple: float | None, scenario: s
     else:
         margin = pct_of_rev("ebitda", 0.15, -0.2, 0.7)
     da_pct = pct_of_rev("da", 0.04, 0.0, 0.25)
-    capex_pct = pct_of_rev("capex", 0.04, 0.0, 0.30)
+    # Capex: start at the historical level and fade to D&A by year 5. A fast-growing
+    # company spends heavily on growth (new stores/clubs); once growth slows to a
+    # steady state, it only needs to replace what wears out, roughly equal to D&A.
+    capex_start = pct_of_rev("capex", 0.04, 0.0, 0.40)
+    capex_pct = [capex_start + (da_pct - capex_start) * i / (n - 1) for i in range(n)]
     nwc_pct = pct_of_rev("nwc", 0.0, -0.15, 0.25)
     tax = _clip(_avg(h.get("tax_rate", [])) or config.DEFAULT_TAX_RATE, 0.10, 0.30)
 
@@ -165,13 +169,13 @@ def project(a: DCFAssumptions) -> list[dict[str, float]]:
     """
     growth, margin = a.scenario_adjusted()
     rows, prev_rev = [], a.base_revenue
-    for g, m in zip(growth, margin):
+    for g, m, capex_pct in zip(growth, margin, a.capex_pct_revenue):
         rev = prev_rev * (1 + g)
         ebitda = rev * m
         da = rev * a.da_pct_revenue
         ebit = ebitda - da
         taxes = max(ebit, 0) * a.tax_rate          # no tax on losses (simplification)
-        capex = rev * a.capex_pct_revenue
+        capex = rev * capex_pct
         delta_nwc = a.nwc_pct_revenue * (rev - prev_rev)  # growth ties up working capital
         ufcf = ebit - taxes + da - capex - delta_nwc
         rows.append(dict(revenue=rev, growth=g, ebitda=ebitda, margin=m, da=da, ebit=ebit,

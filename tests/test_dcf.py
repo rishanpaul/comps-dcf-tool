@@ -27,6 +27,18 @@ def test_growth_fades_to_long_run(a):
     assert len(a.revenue_growth) == 5
 
 
+def test_capex_fades_to_da(a):
+    # Growth capex should converge to maintenance level (= D&A) by year 5
+    assert a.capex_pct_revenue[-1] == pytest.approx(a.da_pct_revenue)
+    # Year 1 = historical average of 50/900, 50/950, 50/1000
+    assert a.capex_pct_revenue[0] == pytest.approx((50 / 900 + 50 / 950 + 50 / 1000) / 3)
+
+
+def test_industry_beta_blume_adjusted():
+    # median of (0.2, 0.5, 0.8) = 0.5 -> 2/3 * 0.5 + 1/3 * 1.0 = 0.667
+    assert dcf.industry_beta([0.2, 0.5, 0.8, None]) == pytest.approx(2 / 3)
+
+
 def test_higher_wacc_means_lower_price(a):
     w = dcf.wacc(a)
     assert dcf.price_perpetuity(a, r=w + 0.01) < dcf.price_perpetuity(a, r=w)
