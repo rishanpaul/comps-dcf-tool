@@ -49,7 +49,7 @@ Every calculated cell is an Excel formula. Change any blue input, or flip the **
 Requires Python 3.10+.
 
 ```bash
-git clone https://github.com/<your-username>/comps-dcf-tool.git
+git clone https://github.com/rishanpaul/comps-dcf-tool.git
 cd comps-dcf-tool
 python -m venv .venv
 .venv\Scripts\activate          # Windows   (macOS/Linux: source .venv/bin/activate)
