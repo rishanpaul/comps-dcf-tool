@@ -421,6 +421,8 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
         ws.column_dimensions[c].width = 14
     ws.column_dimensions["H"].width = 3
     ws.column_dimensions["I"].width = 26
+    for c in "JKL":
+        ws.column_dimensions[c].width = 12
     ws.freeze_panes = "B4"
     return {"ufcf": f"DCF!$C${R_UFCF}:$G${R_UFCF}"}
 
