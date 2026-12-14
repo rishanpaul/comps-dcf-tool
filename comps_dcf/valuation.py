@@ -1,0 +1,95 @@
+"""Glue code: fetch data, run comps + DCF, collect sanity-check warnings.
+
+Both the command-line tool (main.py) and anything else that needs a full
+valuation call run_valuation(), so the logic lives in exactly one place.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+from comps_dcf import comps, dcf
+from comps_dcf.data import CompanyData, get_company, get_peers
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class ValuationResult:
+    target: CompanyData
+    peers: list[CompanyData]
+    skipped: list[str]
+    stats: dict
+    implied: dict
+    assumptions: dcf.DCFAssumptions
+    projection: list[dict]
+    wacc: float
+    price_perpetuity: float
+    price_exit: float
+    sens_growth: dcf.SensitivityGrid
+    sens_multiple: dcf.SensitivityGrid
+    warnings: list[str] = field(default_factory=list)
+
+
+def sanity_checks(r: ValuationResult) -> list[str]:
+    """Flag results that deserve a second look before anyone relies on them."""
+    w = []
+    a, t = r.assumptions, r.target
+    if len(r.peers) < 3:
+        w.append(f"Only {len(r.peers)} usable peers: comps statistics are thin.")
+    if t.ebitda is not None and t.ebitda <= 0:
+        w.append("Target EBITDA is negative: EV/EBITDA and the exit-multiple DCF are not meaningful.")
+    if t.net_income is not None and t.net_income <= 0:
+        w.append("Target net income is negative: P/E is not meaningful.")
+    if a.market_cap and a.total_debt / (a.market_cap + a.total_debt) > 0.5:
+        w.append("Debt is over half of total capital: equity value is very sensitive to EV "
+                 "(small EV changes swing the share price a lot).")
+    tv_share = _tv_share_of_ev(r)
+    if tv_share > 0.8:
+        w.append(f"Terminal value is {tv_share:.0%} of DCF enterprise value: the answer depends mostly on "
+                 "long-run assumptions.")
+    if r.wacc - a.terminal_growth < 0.03:
+        w.append("WACC is within 3 points of terminal growth: the perpetuity value is very sensitive.")
+    p, e = r.price_perpetuity, r.price_exit
+    if min(p, e) > 0 and max(p, e) / min(p, e) > 1.5:
+        w.append(f"The two DCF methods disagree by more than 50% (${p:,.2f} vs ${e:,.2f}): the exit multiple "
+                 "and the perpetuity growth rate imply different futures.")
+    if t.history.get("revenue") and len([x for x in t.history["revenue"] if x]) < 3:
+        w.append("Fewer than 3 years of history: default assumptions are less reliable.")
+    return w
+
+
+def _tv_share_of_ev(r: ValuationResult) -> float:
+    rows, wacc, g = r.projection, r.wacc, r.assumptions.terminal_growth
+    pv_fcf = sum(row["ufcf"] / (1 + wacc) ** (i + 1) for i, row in enumerate(rows))
+    pv_tv = rows[-1]["ufcf"] * (1 + g) / (wacc - g) / (1 + wacc) ** len(rows)
+    total = pv_fcf + pv_tv
+    return pv_tv / total if total > 0 else 1.0
+
+
+def run_valuation(ticker: str, peer_tickers: list[str], refresh: bool = False,
+                  scenario: str = "base") -> ValuationResult:
+    """Full pipeline for one target. Raises MissingDataError if the TARGET lacks data."""
+    target = get_company(ticker, refresh=refresh)
+    peer_tickers = [p for p in peer_tickers if p.upper() != ticker.upper()]
+    peers = get_peers(peer_tickers, refresh=refresh)
+    used = {p.ticker for p in peers}
+    skipped = [p.upper() for p in peer_tickers if p.upper() not in used]
+    if not peers:
+        log.warning("No usable peers: comps will be empty and the exit multiple falls back to 10.0x")
+
+    stats = comps.peer_stats(peers)
+    implied = comps.implied_price_ranges(target, stats)
+    a = dcf.default_assumptions(target, stats["EV/EBITDA"]["median"], scenario=scenario)
+
+    result = ValuationResult(
+        target=target, peers=peers, skipped=skipped, stats=stats, implied=implied, assumptions=a,
+        projection=dcf.project(a), wacc=dcf.wacc(a),
+        price_perpetuity=dcf.price_perpetuity(a), price_exit=dcf.price_exit_multiple(a),
+        sens_growth=dcf.sensitivity_growth(a), sens_multiple=dcf.sensitivity_multiple(a),
+    )
+    if skipped:
+        result.warnings.append(f"Skipped peers with missing data: {', '.join(skipped)}")
+    result.warnings += sanity_checks(result)
+    return result
