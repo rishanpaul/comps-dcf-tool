@@ -32,6 +32,25 @@ class ValuationResult:
     warnings: list[str] = field(default_factory=list)
 
 
+def football_field(r: ValuationResult) -> list[tuple[str, float, float]]:
+    """(method, low, high) price ranges, matching the Excel Football Field sheet.
+
+    Comps: 25th-75th percentile peer multiples. DCF: min/max of the inner 3x3 of
+    each sensitivity grid (WACC +/- 1 step, growth or multiple +/- 1 step).
+    Methods with a negative or missing result are left out.
+    """
+    rows = []
+    t = r.target
+    if t.week52_low and t.week52_high:
+        rows.append(("52-week trading range", t.week52_low, t.week52_high))
+    for name, imp in r.implied.items():
+        rows.append((f"Comps: {name}", imp["low"], imp["high"]))
+    for label, grid in [("DCF: perpetuity growth", r.sens_growth), ("DCF: exit multiple", r.sens_multiple)]:
+        inner = [v for row in grid.values[1:4] for v in row[1:4]]
+        rows.append((label, min(inner), max(inner)))
+    return [(m, lo, hi) for m, lo, hi in rows if lo is not None and hi is not None and lo > 0 and hi > 0]
+
+
 def sanity_checks(r: ValuationResult) -> list[str]:
     """Flag results that deserve a second look before anyone relies on them."""
     w = []

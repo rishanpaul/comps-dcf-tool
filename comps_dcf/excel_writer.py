@@ -279,7 +279,7 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     # --- WACC ---
     _section(ws, 19, "Discount rate (WACC)", 7)
     ws[f"A{R_RF}"] = "Risk-free rate (10-yr Treasury)"
-    _inp(ws, f"B{R_RF}", a.risk_free_rate, FMT_PCT)
+    _inp(ws, f"B{R_RF}", a.risk_free_rate, "0.00%")
     ws[f"A{R_BETA}"] = "Beta (Blume-adjusted peer median)"
     _inp(ws, f"B{R_BETA}", round(a.beta, 2), FMT_NUM)
     if target.beta is not None:
@@ -638,10 +638,9 @@ def _write_summary(wb: Workbook, target: CompanyData, peers: list[CompanyData], 
 # Public entry point
 # ---------------------------------------------------------------------------
 
-def build_workbook(target: CompanyData, peers: list[CompanyData], assumptions: DCFAssumptions,
-                   out_path: str | Path, skipped: list[str] | None = None,
-                   warnings: list[str] | None = None) -> Path:
-    """Write the full valuation workbook and return its path."""
+def create_workbook(target: CompanyData, peers: list[CompanyData], assumptions: DCFAssumptions,
+                    skipped: list[str] | None = None, warnings: list[str] | None = None) -> Workbook:
+    """Build the full valuation workbook in memory."""
     wb = Workbook()
     comps_refs = _write_comps(wb, target, peers)
     _write_dcf(wb, target, assumptions, comps_refs)
@@ -649,7 +648,14 @@ def build_workbook(target: CompanyData, peers: list[CompanyData], assumptions: D
     _write_football_field(wb, target, comps_refs, sens_refs)
     _write_summary(wb, target, peers, comps_refs, skipped or [], warnings or [])
     wb.calculation.fullCalcOnLoad = True  # make Excel compute every formula on open
+    return wb
 
+
+def build_workbook(target: CompanyData, peers: list[CompanyData], assumptions: DCFAssumptions,
+                   out_path: str | Path, skipped: list[str] | None = None,
+                   warnings: list[str] | None = None) -> Path:
+    """Write the full valuation workbook to disk and return its path."""
+    wb = create_workbook(target, peers, assumptions, skipped, warnings)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)

@@ -1,0 +1,4 @@
+# Only needed to regenerate the README screenshots (scripts/)
+-r requirements.txt
+playwright>=1.45
+pywin32>=306; sys_platform == "win32"
