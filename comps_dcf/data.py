@@ -101,7 +101,8 @@ REVENUE_ROWS = ("Total Revenue", "Operating Revenue")
 # "Normalized EBITDA" strips out one-off items (restructuring, impairments), which is
 # what analysts use for comps. Fall back to reported EBITDA, then EBIT + D&A.
 EBITDA_ROWS = ("Normalized EBITDA", "EBITDA")
-NET_INCOME_ROWS = ("Net Income Common Stockholders", "Net Income")
+# Normalized income also strips one-offs (e.g. a big gain on an asset sale would make P/E look cheap).
+NET_INCOME_ROWS = ("Normalized Income", "Net Income Common Stockholders", "Net Income")
 DA_ROWS = ("Reconciled Depreciation", "Depreciation And Amortization In Income Statement")
 
 

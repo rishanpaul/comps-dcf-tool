@@ -62,7 +62,23 @@ class DCFAssumptions:
         return growth, margin
 
 
-def default_assumptions(c: CompanyData, exit_multiple: float | None, scenario: str = "base") -> DCFAssumptions:
+def industry_beta(betas: list[float | None]) -> float:
+    """Blume-adjusted median beta of the target and its peers.
+
+    A single stock's regression beta is noisy (Yahoo shows 0.27 for Wendy's).
+    The median across similar companies is more stable, and the Blume adjustment
+    pulls it toward 1.0 because measured betas tend to drift that way over time.
+    """
+    vals = sorted(b for b in betas if b is not None and b > 0)
+    if not vals:
+        return config.DEFAULT_BETA
+    mid = len(vals) // 2
+    median = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+    return config.BLUME_WEIGHT * median + (1 - config.BLUME_WEIGHT) * 1.0
+
+
+def default_assumptions(c: CompanyData, exit_multiple: float | None, scenario: str = "base",
+                        peer_betas: list[float | None] | None = None) -> DCFAssumptions:
     """Build sensible starting assumptions from the company's own history.
 
     These are a starting point, not a forecast: the whole point of the Excel
@@ -86,20 +102,29 @@ def default_assumptions(c: CompanyData, exit_multiple: float | None, scenario: s
         ratios = [v / r for v, r in zip(h.get(key, []), h.get("revenue", [])) if v is not None and r]
         return _clip(_avg(ratios) if ratios else fallback, lo, hi)
 
-    # Margins: hold the historical average flat (simple and defensible).
-    margin = pct_of_rev("ebitda", (c.ebitda or 0) / c.revenue if c.revenue else 0.15, -0.2, 0.7)
+    # Margin: hold today's (LTM) EBITDA margin flat. Using an older multi-year average
+    # would overstate profits for a company whose margins are shrinking.
+    if c.ebitda is not None and c.revenue:
+        margin = _clip(c.ebitda / c.revenue, -0.2, 0.7)
+    else:
+        margin = pct_of_rev("ebitda", 0.15, -0.2, 0.7)
     da_pct = pct_of_rev("da", 0.04, 0.0, 0.25)
     capex_pct = pct_of_rev("capex", 0.04, 0.0, 0.30)
     nwc_pct = pct_of_rev("nwc", 0.0, -0.15, 0.25)
     tax = _clip(_avg(h.get("tax_rate", [])) or config.DEFAULT_TAX_RATE, 0.10, 0.30)
 
-    # Cost of debt = interest expense / debt, capped to a reasonable band.
+    # Cost of debt = interest expense / debt, but never below what new borrowing
+    # would cost today (risk-free + a minimum credit spread).
     interest = _avg(h.get("interest_expense", [])[-1:])
     kd = interest / c.total_debt if interest and c.total_debt else config.DEFAULT_COST_OF_DEBT
-    kd = _clip(kd, 0.03, 0.12)
+    kd = _clip(kd, config.RISK_FREE_RATE + config.MIN_DEBT_SPREAD, 0.12)
+
+    beta = industry_beta([c.beta] + list(peer_betas or [])) if peer_betas is not None else (
+        c.beta if c.beta else config.DEFAULT_BETA)
 
     return DCFAssumptions(
-        base_revenue=revs[-1] if revs else c.revenue,
+        # Start from LTM revenue: the most recent full year of actual results
+        base_revenue=c.revenue if c.revenue else revs[-1],
         revenue_growth=growth,
         ebitda_margin=[margin] * n,
         da_pct_revenue=da_pct,
@@ -107,7 +132,7 @@ def default_assumptions(c: CompanyData, exit_multiple: float | None, scenario: s
         nwc_pct_revenue=nwc_pct,
         tax_rate=tax,
         risk_free_rate=config.RISK_FREE_RATE,
-        beta=_clip(c.beta if c.beta else config.DEFAULT_BETA, 0.5, 2.5),
+        beta=_clip(beta, 0.3, 2.5),
         equity_risk_premium=config.EQUITY_RISK_PREMIUM,
         pre_tax_cost_of_debt=kd,
         terminal_growth=config.TERMINAL_GROWTH,

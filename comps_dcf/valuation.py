@@ -55,6 +55,16 @@ def sanity_checks(r: ValuationResult) -> list[str]:
     if min(p, e) > 0 and max(p, e) / min(p, e) > 1.5:
         w.append(f"The two DCF methods disagree by more than 50% (${p:,.2f} vs ${e:,.2f}): the exit multiple "
                  "and the perpetuity growth rate imply different futures.")
+    own = comps.compute_multiples(t)["EV/EBITDA"]
+    if own and a.exit_multiple and abs(a.exit_multiple / own - 1) > 0.3:
+        w.append(f"Exit multiple ({a.exit_multiple:.1f}x peer median) is far from {t.ticker}'s own current "
+                 f"EV/EBITDA ({own:.1f}x): the market prices {t.ticker} differently from its peers.")
+    if r.wacc < 0.06:
+        w.append(f"WACC of {r.wacc:.1%} is low (cheap debt and/or low beta); a small change moves the value a lot.")
+    rev = r.stats["EV/Revenue"]
+    if rev["p25"] and rev["p75"] and rev["p75"] / rev["p25"] > 2:
+        w.append("Peer EV/Revenue multiples vary more than 2x: margins or business models (e.g. franchised vs "
+                 "company-operated) differ, so EV/Revenue is the least reliable comps method here.")
     if t.history.get("revenue") and len([x for x in t.history["revenue"] if x]) < 3:
         w.append("Fewer than 3 years of history: default assumptions are less reliable.")
     return w
@@ -81,7 +91,8 @@ def run_valuation(ticker: str, peer_tickers: list[str], refresh: bool = False,
 
     stats = comps.peer_stats(peers)
     implied = comps.implied_price_ranges(target, stats)
-    a = dcf.default_assumptions(target, stats["EV/EBITDA"]["median"], scenario=scenario)
+    a = dcf.default_assumptions(target, stats["EV/EBITDA"]["median"], scenario=scenario,
+                                peer_betas=[p.beta for p in peers])
 
     result = ValuationResult(
         target=target, peers=peers, skipped=skipped, stats=stats, implied=implied, assumptions=a,

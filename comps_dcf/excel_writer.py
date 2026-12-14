@@ -253,8 +253,11 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     _section(ws, 19, "Discount rate (WACC)", 7)
     ws[f"A{R_RF}"] = "Risk-free rate (10-yr Treasury)"
     _inp(ws, f"B{R_RF}", a.risk_free_rate, FMT_PCT)
-    ws[f"A{R_BETA}"] = "Beta (levered, from Yahoo)"
+    ws[f"A{R_BETA}"] = "Beta (Blume-adjusted peer median)"
     _inp(ws, f"B{R_BETA}", round(a.beta, 2), FMT_NUM)
+    if target.beta is not None:
+        ws[f"C{R_BETA}"] = f"<- {target.ticker}'s own Yahoo beta is {target.beta:.2f}"
+        ws[f"C{R_BETA}"].font = F_NOTE
     ws[f"A{R_ERP}"] = "Equity risk premium"
     _inp(ws, f"B{R_ERP}", a.equity_risk_premium, FMT_PCT)
     ws[f"A{R_KE}"] = "Cost of equity (CAPM: Rf + Beta x ERP)"
@@ -281,8 +284,7 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     ws[f"C{R_EXIT}"].font = F_NOTE
 
     # --- Projection ---
-    last_fy = target.history.get("years", [""])[-1] if target.history.get("years") else "LTM"
-    _header(ws, R_PROJ_HDR, ["($ in millions)", f"FY{last_fy} A"] + [f"Year {i}" for i in range(1, 6)])
+    _header(ws, R_PROJ_HDR, ["($ in millions)", "LTM Actual"] + [f"Year {i}" for i in range(1, 6)])
     ws[f"A{R_REV}"] = "Revenue"
     _inp(ws, f"B{R_REV}", round(_mm(a.base_revenue), 1), FMT_MM)
     labels = {
