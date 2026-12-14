@@ -54,3 +54,7 @@ def test_workbook_has_sheets_and_live_formulas(tmp_path, target, peers):
     assert str(dcf_ws["B59"].value).startswith("=")         # implied price (perpetuity)
     assert str(wb["Sensitivity"]["E13"].value).startswith("=")
     assert len(wb["Football Field"]._charts) == 1
+    # Scenario is a dropdown input that drives the projection
+    assert dcf_ws["B11"].value == "base"
+    assert "B11" in str(dcf_ws.data_validations.dataValidation[0].sqref)
+    assert "$J$9" in dcf_ws["C36"].value

@@ -22,8 +22,10 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.formatting.rule import ColorScaleRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as col
+from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.worksheet import Worksheet
 
+from comps_dcf import config
 from comps_dcf.data import CompanyData
 from comps_dcf.dcf import DCFAssumptions
 
@@ -203,6 +205,9 @@ def _write_comps(wb: Workbook, target: CompanyData, peers: list[CompanyData]) ->
 # ---------------------------------------------------------------------------
 # Fixed row layout so the formulas below are easy to read and audit.
 R_PRICE, R_SHARES, R_DEBT, R_CASH, R_MCAP = 5, 6, 7, 8, 9
+R_SCENARIO = 11
+# Scenario table lives at I4:K9 (header, bear, base, bull, selected adjustment)
+SCEN_TABLE, SCEN_SELECTED = "$I$6:$K$8", 9
 R_GROWTH, R_MARGIN, R_DA, R_CAPEX, R_NWC, R_TAX = 12, 13, 14, 15, 16, 17
 R_RF, R_BETA, R_ERP, R_KE, R_KD, R_KD_AT, R_WE, R_WD, R_WACC = 20, 21, 22, 23, 24, 25, 26, 27, 28
 R_TG, R_EXIT = 31, 32
@@ -237,8 +242,29 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     _section(ws, 10, "Operating assumptions", 7)
     for i, cl in enumerate(YEARS):
         _put(ws, f"{cl}10", f"Year {i + 1}", font=F_BOLD).alignment = Alignment(horizontal="right")
-    ws[f"A{R_GROWTH}"] = "Revenue growth"
-    ws[f"A{R_MARGIN}"] = "EBITDA margin"
+    # --- Scenario selector: a dropdown that shifts growth and margins ---
+    ws[f"A{R_SCENARIO}"] = "Scenario (pick bear / base / bull)"
+    ws[f"A{R_SCENARIO}"].font = F_BOLD
+    _inp(ws, f"B{R_SCENARIO}", a.scenario).alignment = Alignment(horizontal="right")
+    ws[f"B{R_SCENARIO}"].font = Font(bold=True, color="0000FF")
+    dv = DataValidation(type="list", formula1='"bear,base,bull"', allow_blank=False)
+    ws.add_data_validation(dv)
+    dv.add(f"B{R_SCENARIO}")
+    ws["I4"] = "Scenario adjustments (added to base case every year)"
+    ws["I4"].font = F_BOLD
+    _header(ws, 5, ["Scenario", "Growth adj.", "Margin adj."], start_col=9)
+    for i, (name, adj) in enumerate(config.SCENARIOS.items()):
+        r = 6 + i
+        ws[f"I{r}"] = name
+        _inp(ws, f"J{r}", adj["growth"], FMT_PCT)
+        _inp(ws, f"K{r}", adj["margin"], FMT_PCT)
+    ws[f"I{SCEN_SELECTED}"] = "Selected"
+    ws[f"I{SCEN_SELECTED}"].font = F_BOLD
+    _put(ws, f"J{SCEN_SELECTED}", f"=VLOOKUP($B${R_SCENARIO},{SCEN_TABLE},2,FALSE)", FMT_PCT, F_BOLD)
+    _put(ws, f"K{SCEN_SELECTED}", f"=VLOOKUP($B${R_SCENARIO},{SCEN_TABLE},3,FALSE)", FMT_PCT, F_BOLD)
+
+    ws[f"A{R_GROWTH}"] = "Revenue growth (base case)"
+    ws[f"A{R_MARGIN}"] = "EBITDA margin (base case)"
     ws[f"A{R_CAPEX}"] = "Capex (% of revenue, fades to D&A)"
     for i, cl in enumerate(YEARS):
         _inp(ws, f"{cl}{R_GROWTH}", round(a.revenue_growth[i], 4), FMT_PCT)
@@ -289,7 +315,7 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     ws[f"A{R_REV}"] = "Revenue"
     _inp(ws, f"B{R_REV}", round(_mm(a.base_revenue), 1), FMT_MM)
     labels = {
-        R_REV_G: "  % growth", R_EBITDA: "EBITDA", R_EBITDA_M: "  % margin", R_DA_P: "Less: D&A",
+        R_REV_G: "  % growth (incl. scenario)", R_EBITDA: "EBITDA", R_EBITDA_M: "  % margin (incl. scenario)", R_DA_P: "Less: D&A",
         R_EBIT: "EBIT", R_TAXES: "Less: Taxes on EBIT", R_NOPAT: "NOPAT (after-tax operating profit)",
         R_ADD_DA: "Plus: D&A (non-cash)", R_CAPEX_P: "Less: Capex", R_NWC_P: "Less: Increase in NWC",
         R_UFCF: "Unlevered free cash flow", R_PERIOD: "Discount period (years)",
@@ -302,10 +328,11 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
 
     for i, c in enumerate(YEARS):
         p = "B" if i == 0 else YEARS[i - 1]  # previous year column
-        _put(ws, f"{c}{R_REV}", f"={p}{R_REV}*(1+{c}{R_GROWTH})", FMT_MM)
-        _put(ws, f"{c}{R_REV_G}", f"={c}{R_REV}/{p}{R_REV}-1", FMT_PCT, F_NOTE)
-        _put(ws, f"{c}{R_EBITDA}", f"={c}{R_REV}*{c}{R_MARGIN}", FMT_MM)
-        _put(ws, f"{c}{R_EBITDA_M}", f"={c}{R_EBITDA}/{c}{R_REV}", FMT_PCT, F_NOTE)
+        # Growth and margin used = base-case input + the selected scenario's adjustment
+        _put(ws, f"{c}{R_REV_G}", f"={c}{R_GROWTH}+$J${SCEN_SELECTED}", FMT_PCT, F_NOTE)
+        _put(ws, f"{c}{R_REV}", f"={p}{R_REV}*(1+{c}{R_REV_G})", FMT_MM)
+        _put(ws, f"{c}{R_EBITDA_M}", f"={c}{R_MARGIN}+$K${SCEN_SELECTED}", FMT_PCT, F_NOTE)
+        _put(ws, f"{c}{R_EBITDA}", f"={c}{R_REV}*{c}{R_EBITDA_M}", FMT_MM)
         _put(ws, f"{c}{R_DA_P}", f"=-{c}{R_REV}*$B${R_DA}", FMT_MM)
         _put(ws, f"{c}{R_EBIT}", f"={c}{R_EBITDA}+{c}{R_DA_P}", FMT_MM, F_BOLD)
         # Taxes on operating profit (no tax shield from interest: that is captured in WACC)
@@ -553,6 +580,7 @@ def _write_summary(wb: Workbook, target: CompanyData, peers: list[CompanyData], 
     _header(ws, 5, ["Metric", "Value"])
     ev_r = comps_refs["implied_rows"]["EV / EBITDA"]
     rows = [
+        ("DCF scenario", f'=PROPER(DCF!B{R_SCENARIO})', None),
         ("Current share price", f"=DCF!B{R_PRICE}", FMT_PRICE),
         ("Market cap ($mm)", f"=DCF!B{R_MCAP}", FMT_MM),
         ("Enterprise value ($mm)", "=Comps!H5", FMT_MM),

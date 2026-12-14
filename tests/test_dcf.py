@@ -44,6 +44,19 @@ def test_higher_wacc_means_lower_price(a):
     assert dcf.price_perpetuity(a, r=w + 0.01) < dcf.price_perpetuity(a, r=w)
 
 
+def test_scenarios_are_ordered(target):
+    prices = {s: dcf.price_perpetuity(dcf.default_assumptions(target, 10.0, scenario=s))
+              for s in ("bear", "base", "bull")}
+    assert prices["bear"] < prices["base"] < prices["bull"]
+
+
+def test_scenario_shifts_growth_and_margin(target):
+    bull = dcf.default_assumptions(target, 10.0, scenario="bull")
+    growth, margin = bull.scenario_adjusted()
+    assert growth[0] == pytest.approx(bull.revenue_growth[0] + 0.02)
+    assert margin[0] == pytest.approx(bull.ebitda_margin[0] + 0.015)
+
+
 def test_sensitivity_centre_equals_base_case(a):
     grid = dcf.sensitivity_growth(a)
     assert grid.values[2][2] == pytest.approx(dcf.price_perpetuity(a))

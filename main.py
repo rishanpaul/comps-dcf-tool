@@ -19,6 +19,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Build a comps + DCF valuation workbook for a public company.")
     p.add_argument("--ticker", required=True, help="Target company ticker, e.g. WEN")
     p.add_argument("--peers", required=True, help="Comma-separated peer tickers, e.g. MCD,QSR,YUM")
+    p.add_argument("--scenario", choices=["bear", "base", "bull"], default="base",
+                   help="Shift growth and margins (see config.SCENARIOS); also switchable in Excel")
     p.add_argument("--output", help="Output .xlsx path (default: output/<TICKER>_valuation.xlsx)")
     p.add_argument("--refresh", action="store_true", help="Ignore the local cache and re-download data")
     return p.parse_args(argv)
@@ -39,7 +41,7 @@ def print_summary(r: ValuationResult, path) -> None:
         imp = r.implied[name]
         print(f"  {name:<11} {_fmt(s['median'], 'mult'):>7}  ({_fmt(s['p25'], 'mult')} - {_fmt(s['p75'], 'mult')})"
               f"  ->  {_fmt(imp['low'])} - {_fmt(imp['high'])}")
-    print(f"\nDCF  (WACC {_fmt(r.wacc, 'pct')}, terminal growth {_fmt(a.terminal_growth, 'pct')}, "
+    print(f"\nDCF, {a.scenario} case  (WACC {_fmt(r.wacc, 'pct')}, terminal growth {_fmt(a.terminal_growth, 'pct')}, "
           f"exit multiple {_fmt(a.exit_multiple, 'mult')})")
     for label, price in [("Perpetuity growth", r.price_perpetuity), ("Exit multiple", r.price_exit)]:
         print(f"  {label:<18} {_fmt(price):>10}   ({price / t.price - 1:+.1%} vs current)")
@@ -57,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     peers = [p.strip().upper() for p in args.peers.split(",") if p.strip()]
 
     try:
-        result = run_valuation(ticker, peers, refresh=args.refresh)
+        result = run_valuation(ticker, peers, refresh=args.refresh, scenario=args.scenario)
     except MissingDataError as exc:
         print(f"ERROR: cannot value target. {exc}", file=sys.stderr)
         return 1
