@@ -186,7 +186,7 @@ def _write_comps(wb: Workbook, target: CompanyData, peers: list[CompanyData]) ->
     first_imp, last_imp = min(implied.values()), max(implied.values())
     _put(ws, f"G{r}", f'=IFERROR(AVERAGE(G{first_imp}:G{last_imp}),"NM")', FMT_PRICE, F_BOLD, FILL_KEY)
 
-    widths = [9, 30, 11, 11, 12, 11, 11, 13, 12, 11, 11, 11, 11, 9]
+    widths = [13, 30, 11, 11, 12, 11, 11, 13, 12, 11, 11, 11, 11, 9]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[col(i)].width = w
     ws.freeze_panes = "C5"
@@ -393,7 +393,7 @@ def _write_dcf(wb: Workbook, target: CompanyData, a: DCFAssumptions, comps_refs:
     for c in "BCDEFG":
         ws.column_dimensions[c].width = 14
     ws.column_dimensions["H"].width = 3
-    ws.column_dimensions["I"].width = 18
+    ws.column_dimensions["I"].width = 26
     ws.freeze_panes = "B4"
     return {"ufcf": f"DCF!$C${R_UFCF}:$G${R_UFCF}"}
 
@@ -508,10 +508,10 @@ def _write_football_field(wb: Workbook, target: CompanyData, comps_refs: dict, s
     chart.grouping = "stacked"
     chart.overlap = 100
     chart.title = f"{target.ticker} Valuation Football Field (implied $ per share)"
-    chart.y_axis.title = "Implied share price ($)"
+    chart.title.overlay = False  # title above the plot, not on top of the bars
     chart.y_axis.numFmt = "$#,##0"
-    chart.y_axis.majorGridlines = None
     chart.x_axis.scaling.orientation = "maxMin"  # first method at the top
+    chart.y_axis.crosses = "max"                 # ...and keep the $ axis at the bottom
     chart.x_axis.delete = False
     chart.y_axis.delete = False
     chart.legend = None
